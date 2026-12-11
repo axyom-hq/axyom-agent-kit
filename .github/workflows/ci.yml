@@ -1,0 +1,24 @@
+name: ci
+
+# El instalador contra releases de mentira (tests/install_test.sh) y shellcheck. No usa
+# ningún token.
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck install.sh scripts/publish-release.sh tests/*.sh
+      - run: tests/install_test.sh
+      - name: Ninguna credencial en el repo
+        run: |
+          ! git grep -nE 'axagent_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9]{16,}|^AXYOM_TOKEN=.+' \
+            -- ':!tests/install_test.sh'
