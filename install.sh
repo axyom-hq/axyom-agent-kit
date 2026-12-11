@@ -65,8 +65,9 @@ fetch "$releases/axyom-v$version/$name.tar.gz.sha256" "$work/$name.tar.gz.sha256
   die "could not download the checksum"
 expected="$(cut -d' ' -f1 "$work/$name.tar.gz.sha256")"
 actual="$(sha256 "$work/$name.tar.gz")"
-[ -n "$expected" ] && [ "$expected" = "$actual" ] ||
+if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   die "checksum mismatch: nothing installed"
+fi
 tar -xzf "$work/$name.tar.gz" -C "$work"
 mkdir -p "$bin_dir"
 install -m 755 "$work/$name/axyom" "$bin_dir/axyom.new"
