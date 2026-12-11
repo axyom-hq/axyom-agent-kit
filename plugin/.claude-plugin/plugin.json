@@ -1,0 +1,5 @@
+{
+  "name": "axyom",
+  "description": "Axyom's security knowledge base through the `axyom` CLI: gaps, remediation actions, playbooks, framework controls and CVEs.",
+  "version": "0.1.0"
+}

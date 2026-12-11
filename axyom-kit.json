@@ -1,0 +1,5 @@
+{
+  "kit": "axyom-agent-kit",
+  "format": 1,
+  "about": "Marks this folder as an Axyom kit: `axyom` keeps this folder's token in its .env and `axyom claude` starts Claude Code here with ./plugin."
+}
