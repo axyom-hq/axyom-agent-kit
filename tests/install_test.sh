@@ -1,38 +1,30 @@
 #!/bin/sh
-# Pruebas de install.sh contra releases de mentira servidas en local, con un `axyom` falso
-# (un script que imita `whoami`). No toca el HOME real: cada caso usa uno temporal.
+# Pruebas de install.sh contra releases de mentira servidas en local, con un `axyom` falso.
+# No toca el HOME real: cada caso usa uno temporal.
 #
 #   tests/install_test.sh
 set -eu
 
 kit="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(mktemp -d)"
+server=""
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$root"' EXIT INT TERM
 version="$(cat "$kit/VERSION")"
 case "$(uname -m)" in x86_64 | amd64) arch=x86_64 ;; *) arch=aarch64 ;; esac
 secret="axagent_test_secret_0123456789"
 fails=0
 
-# Una release falsa: el binario lee el token del fichero de AXYOM_CONFIG o del entorno.
 make_release() { # dir
   name="axyom-$version-$arch-linux"
   mkdir -p "$1/axyom-v$version" "$root/build/$name"
-  cat >"$root/build/$name/axyom" <<'EOF'
-#!/bin/sh
-token="${AXYOM_TOKEN:-}"
-[ -z "$token" ] && [ -f "${AXYOM_CONFIG:-}" ] && token="$(sed -n 's/^AXYOM_TOKEN=//p' "$AXYOM_CONFIG")"
-if [ "$token" = "bad" ] || [ -z "$token" ]; then
-  echo '{"ok":false,"error":"unauthorized","message":"the token is missing, wrong or revoked"}'
-  exit 1
-fi
-echo '{"ok":true,"credential":{"name":"acme-agent","client":{"domain":"acme.example"}}}'
-EOF
+  printf '#!/bin/sh\necho "axyom %s"\n' "$version" >"$root/build/$name/axyom"
   chmod 755 "$root/build/$name/axyom"
   tar -C "$root/build" -czf "$1/axyom-v$version/$name.tar.gz" "$name"
   (cd "$1/axyom-v$version" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
 }
 
 serve() { # dir
+  if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi
   port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
   python3 -m http.server "$port" --bind 127.0.0.1 --directory "$1" >/dev/null 2>&1 &
   server=$!
@@ -56,55 +48,48 @@ check() { # description, command...
   if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fails=$((fails + 1)); fi
 }
 
+expect_fail() { # description, command...
+  d="$1"
+  shift
+  if "$@"; then echo "FAIL $d"; fails=$((fails + 1)); else echo "ok   $d"; fi
+}
+
 make_release "$root/releases"
 serve "$root/releases"
 
-# 1. Bien: instala, guarda el token con 600 y no lo imprime.
+# 1. Bien: instala el binario y no toca ninguna credencial, aunque haya AXYOM_TOKEN.
 h="$root/good" && mkdir -p "$h"
-check "install with AXYOM_TOKEN exits 0" run_install "$h" AXYOM_TOKEN="$secret"
+check "install exits 0" run_install "$h" AXYOM_TOKEN="$secret"
 check "binary installed" test -x "$h/.local/bin/axyom"
-check "config is mode 600" test "$(stat -c %a "$h/.config/axyom/env")" = 600
-check "config holds the token" grep -q "^AXYOM_TOKEN=$secret\$" "$h/.config/axyom/env"
+check "no credentials written" test ! -e "$h/.config/axyom"
 check "token not printed" sh -c "! grep -q '$secret' '$h/out'"
-check "whoami shown" grep -q 'acme.example' "$h/out"
+check "points to axyom login" grep -q 'axyom login' "$h/out"
+check "points to axyom claude" grep -q 'axyom claude' "$h/out"
 
-# 2. Checksum alterado: no instala nada.
+# 2. Reinstalar sustituye el binario sin fallar.
+check "reinstall exits 0" run_install "$h"
+
+# 3. Checksum alterado: no instala nada.
 cp -r "$root/releases" "$root/tampered"
 echo "0000000000000000000000000000000000000000000000000000000000000000  x" \
   >"$(ls "$root/tampered/axyom-v$version/"*.sha256)"
-kill "$server"
 serve "$root/tampered"
 h="$root/tampered-home" && mkdir -p "$h"
-if run_install "$h" AXYOM_TOKEN="$secret"; then
-  echo "FAIL tampered checksum must fail"
-  fails=$((fails + 1))
-else
-  echo "ok   tampered checksum fails"
-fi
+expect_fail "tampered checksum fails" run_install "$h"
 check "nothing installed on mismatch" test ! -e "$h/.local/bin/axyom"
 check "mismatch is explained" grep -q 'checksum mismatch' "$h/out"
-kill "$server"
+
+# 4. Versión que no existe: falla y lo dice.
 serve "$root/releases"
+h="$root/missing" && mkdir -p "$h"
+expect_fail "unknown version fails" run_install "$h" AXYOM_VERSION=9.9.9
+check "download error explained" grep -q 'could not download' "$h/out"
 
-# 3. Token malo: instala el binario pero sale ≠0 y lo dice.
-h="$root/bad" && mkdir -p "$h"
-if run_install "$h" AXYOM_TOKEN=bad; then
-  echo "FAIL bad token must fail"
-  fails=$((fails + 1))
-else
-  echo "ok   bad token fails"
-fi
-check "bad token explained" grep -q 'did not work' "$h/out"
-
-# 4. Sin token y sin terminal: no inventa nada.
-h="$root/none" && mkdir -p "$h"
-if run_install "$h"; then
-  echo "FAIL no token must fail"
-  fails=$((fails + 1))
-else
-  echo "ok   no token fails"
-fi
-check "no config written" test ! -e "$h/.config/axyom/env"
+# 5. El kit lleva lo que espera la CLI: la marca, el plugin y su skill.
+check "kit marker present" test -f "$kit/axyom-kit.json"
+check "plugin manifest present" test -f "$kit/plugin/.claude-plugin/plugin.json"
+check "kb skill present" grep -q '^name: axyom-kb' "$kit/plugin/skills/kb/SKILL.md"
+check ".env is ignored by git" grep -qx '.env' "$kit/.gitignore"
 
 echo
 if [ "$fails" -ne 0 ]; then

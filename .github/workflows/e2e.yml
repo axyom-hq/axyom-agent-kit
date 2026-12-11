@@ -1,8 +1,8 @@
 name: e2e
 
 # De punta a punta contra Axyom de verdad: clona el kit en una distribución limpia, instala
-# la última release con un token de cliente de staging (secret AXYOM_E2E_TOKEN, sólo lectura)
-# y comprueba `whoami` y `kb search`. Se lanza a mano y al publicar una release.
+# la última release, se conecta con `axyom login` y un token de cliente de staging (secret
+# AXYOM_E2E_TOKEN, sólo lectura) y comprueba `kb search` desde el .env de la carpeta. Se lanza a mano y al publicar una release.
 
 on:
   workflow_dispatch:
@@ -28,8 +28,10 @@ jobs:
           docker run --rm -v "$PWD":/kit:ro -e AXYOM_TOKEN "${{ matrix.image }}" sh -c '
             set -e
             apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates >/dev/null
-            cp -r /kit /tmp/kit && /tmp/kit/install.sh
-            out="$(~/.local/bin/axyom kb search phishing --limit 3)"
+            cp -r /kit /tmp/kit && cd /tmp/kit && ./install.sh
+            ~/.local/bin/axyom login
+            test "$(stat -c %a .env)" = 600
+            out="$(env -u AXYOM_TOKEN ~/.local/bin/axyom kb search phishing --limit 3)"
             echo "$out" | grep -q "\"ok\":true"
             echo "$out" | grep -q "\"key\""
           '

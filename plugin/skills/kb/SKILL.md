@@ -5,7 +5,7 @@ description: Look up Axyom's security knowledge base from the terminal with the 
 
 # axyom kb — Axyom's security knowledge base
 
-`axyom` is already installed and configured (see the kit's `install.sh`). Every command prints
+`axyom` is installed and connected (`axyom login` in the kit folder). Run it from the kit folder. Every command prints
 one line of JSON. Exit code 0 = done, 1 = the service said no (read `message`), 2 = no token,
 no network or wrong usage.
 
@@ -37,11 +37,11 @@ Common kinds: `gap_type`, `playbook`, `action_type`, `framework`, `framework_con
   has a **daily limit per token**, and is best for questions that cross several entries.
 - **Never put customer data in a query**: no emails, public IPs, hostnames, names or secrets.
   The service rejects them.
-- **Never print, paste or commit the token.** It lives in `~/.config/axyom/` and in
-  `AXYOM_TOKEN`; the CLI reads it by itself.
+- **Never print, paste or commit the token**, and never read the kit's `.env`: the CLI reads
+  it by itself.
 - On `"error": "forbidden"` the token does not cover that command; on `"ask_limit"` keep
   going with `search`; on `"unauthorized"` the token is wrong or revoked: tell the user to get
-  a new one from their Axyom admin and re-run `install.sh`.
+  a new one from their Axyom admin and run `axyom login` again.
 
 ## Example
 

@@ -1,25 +1,24 @@
 #!/bin/sh
-# Installs the Axyom CLI (`axyom`) for an agent or a person on Linux.
+# Installs the Axyom CLI (`axyom`) on Linux, for an agent or a person. It only installs the
+# binary: you connect afterwards with `axyom login`, inside this folder.
 #
-#   ./install.sh            # token from AXYOM_TOKEN, or asked without echo
+#   ./install.sh
 #
 # What it does:
 #   1. downloads the static `axyom` binary for this machine from the kit's releases,
-#   2. checks its sha256 and installs it in ~/.local/bin (or AXYOM_BIN_DIR),
-#   3. stores the token in ~/.config/axyom/env with mode 600 (never in this repo),
-#   4. runs `axyom whoami` to show who the token belongs to.
+#   2. checks its sha256 (on mismatch nothing is installed),
+#   3. installs it in ~/.local/bin (or AXYOM_BIN_DIR) and tells you what comes next.
 #
-# The token is never printed. Never paste it in a chat or commit it.
+# This script never asks for, reads or stores a token.
 #
-# Overrides (optional): AXYOM_VERSION, AXYOM_BIN_DIR, AXYOM_CONFIG (file), AXYOM_URL,
-# AXYOM_KIT_RELEASES (base URL of the release downloads).
+# Overrides (optional): AXYOM_VERSION, AXYOM_BIN_DIR, AXYOM_KIT_RELEASES (base URL of the
+# release downloads).
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
 version="${AXYOM_VERSION:-$(cat "$here/VERSION")}"
 releases="${AXYOM_KIT_RELEASES:-https://github.com/axyom-hq/axyom-agent-kit/releases/download}"
 bin_dir="${AXYOM_BIN_DIR:-$HOME/.local/bin}"
-config="${AXYOM_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/axyom/env}"
 
 say() { printf 'axyom-install: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
@@ -78,40 +77,8 @@ case ":$PATH:" in
   *) say "add it to PATH: export PATH=\"$bin_dir:\$PATH\"" ;;
 esac
 
-# 3. Token.
-token="${AXYOM_TOKEN:-}"
-if [ -z "$token" ] && [ -t 0 ]; then
-  printf 'Axyom token (input hidden): ' >&2
-  stty -echo 2>/dev/null || true
-  IFS= read -r token || true
-  stty echo 2>/dev/null || true
-  printf '\n' >&2
-fi
-if [ -n "$token" ]; then
-  mkdir -p "$(dirname "$config")"
-  old_umask="$(umask)"
-  umask 077
-  {
-    echo "# Written by axyom-agent-kit/install.sh. Keep it private (mode 600)."
-    if [ -n "${AXYOM_URL:-}" ]; then echo "AXYOM_URL=$AXYOM_URL"; fi
-    printf 'AXYOM_TOKEN=%s\n' "$token"
-  } >"$config.new"
-  umask "$old_umask"
-  chmod 600 "$config.new"
-  mv -f "$config.new" "$config"
-  say "token stored in $config (mode 600)"
-elif [ -f "$config" ]; then
-  say "no new token given; keeping $config"
-else
-  die "no token: set AXYOM_TOKEN or run this in a terminal to type it"
-fi
-unset token
-
-# 4. Check.
-if out="$(AXYOM_CONFIG="$config" "$bin_dir/axyom" whoami)"; then
-  say "ready. whoami: $out"
-  say "agents: read $here/AGENTS.md"
-else
-  say "the token did not work: $out"
-  exit 1
-fi
+# 3. Next steps.
+"$bin_dir/axyom" --version >/dev/null || die "the installed binary does not run on this machine"
+say "next, in this folder ($here):"
+say "  axyom login     # asks for your Axyom token (hidden), or takes AXYOM_TOKEN"
+say "  axyom claude    # Claude Code with Axyom's skills; other agents: read AGENTS.md"
